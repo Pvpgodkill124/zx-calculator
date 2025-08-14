@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZX Calculator</title>
+<style>
+  :root{--bg:#000;--panel:#101010;--accent:#7d2cff;--text:#fff;--muted:#aaa}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,Inter,Arial}
+  header{background:var(--accent);padding:14px;text-align:center;font-weight:700}
+  .wrap{max-width:800px;margin:20px auto;padding:0 16px;display:grid;gap:16px}
+  .panel{background:#0f0f0f;border:1px solid #222;border-radius:14px;padding:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  input,select{background:#0a0a0a;border:1px solid #2a2a2a;color:#fff;padding:10px;border-radius:10px}
+  button{background:#1c1c1c;border:1px solid #2a2a2a;color:#fff;padding:10px 12px;border-radius:10px;cursor:pointer}
+  .accent{background:var(--accent);border:0}
+  .history{list-style:none;margin:10px 0 0;padding:0;max-height:260px;overflow:auto}
+  .history li{display:flex;justify-content:space-between;gap:8px;background:#0a0a0a;border:1px solid #222;padding:8px;border-radius:10px;margin:6px 0}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+  .btn{padding:12px 0;text-align:center;border-radius:10px;background:#1b1b1b;border:1px solid #2a2a2a}
+  .display{font-size:28px;padding:10px;background:#000;border:1px solid #2a2a2a;border-radius:10px}
+</style>
+</head>
+<body>
+<header>ZX Calculator</header>
+<div class="wrap">
+  <section class="panel">
+    <input id="display" class="display" placeholder="Type: 12+(5*3)/2" />
+    <div class="grid" id="keys">
+      <div class="btn">7</div><div class="btn">8</div><div class="btn">9</div><div class="btn">/</div>
+      <div class="btn">4</div><div class="btn">5</div><div class="btn">6</div><div class="btn">*</div>
+      <div class="btn">1</div><div class="btn">2</div><div class="btn">3</div><div class="btn">-</div>
+      <div class="btn">0</div><div class="btn">.</div><div class="btn">(</div><div class="btn">)</div>
+      <div class="btn">C</div><div class="btn">⌫</div><div class="btn">^</div><div class="btn">+</div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="accent" id="equals">= Evaluate</button>
+      <button id="clearHist">Clear History</button>
+    </div>
+    <ul class="history" id="history"></ul>
+  </section>
+
+  <section class="panel">
+    <h3>Quick Conversions</h3>
+    <div class="row">
+      <select id="convKind">
+        <option value="len">Length</option>
+        <option value="temp">Temperature</option>
+        <option value="mass">Mass</option>
+      </select>
+      <input id="convFromVal" type="number" step="any" placeholder="Value">
+      <select id="convFromUnit"></select>
+      <span style="align-self:center">→</span>
+      <select id="convToUnit"></select>
+      <button class="accent" id="convert">Convert</button>
+    </div>
+    <div id="convOut" style="margin-top:10px;color:#ccc"></div>
+  </section>
+</div>
+
+<script>
+  // --- Calculator ---
+  const display = document.getElementById('display');
+  const historyEl = document.getElementById('history');
+  let hist = JSON.parse(localStorage.getItem('zdx_calc_hist')||'[]');
+  function saveHist(){localStorage.setItem('zdx_calc_hist',JSON.stringify(hist))}
+  function renderHist(){
+    historyEl.innerHTML='';
+    hist.slice().reverse().forEach((h,i)=>{
+      const li=document.createElement('li');
+      const left=document.createElement('span'); left.textContent=h.expr;
+      const right=document.createElement('span'); right.textContent='= '+h.res;
+      li.append(left,right); li.onclick=()=>{display.value=h.expr};
+      historyEl.appendChild(li);
+    });
+  }
+  renderHist();
+
+  document.getElementById('keys').onclick=(e)=>{
+    const t=e.target; if(!t.classList.contains('btn')) return;
+    const v=t.textContent;
+    if(v==='C'){display.value='';return}
+    if(v==='⌫'){display.value=display.value.slice(0,-1);return}
+    display.value+=v;
+  };
+
+  function sanitize(expr){
+    // allow digits, operators + - * / ^ ( ) . and spaces
+    return expr.replace(/[^0-9+\-*/^(). ]/g,'');
+  }
+  function evalSafe(expr){
+    // Implement ^ as exponent
+    const s = sanitize(expr).replace(/\^/g,'**');
+    // eslint-disable-next-line no-new-func
+    return Function(`"use strict";return (${s})`)();
+  }
+  document.getElementById('equals').onclick=()=>{
+    try{
+      const expr=display.value.trim(); if(!expr) return;
+      const res=evalSafe(expr);
+      hist.push({expr, res: String(res)}); if(hist.length>50) hist.shift();
+      saveHist(); renderHist();
+      display.value=String(res);
+    }catch{alert('Invalid expression')}
+  };
+  document.getElementById('clearHist').onclick=()=>{hist=[]; saveHist(); renderHist()}
+
+  // --- Conversions ---
+  const convKind=document.getElementById('convKind'), fromUnit=document.getElementById('convFromUnit'), toUnit=document.getElementById('convToUnit'), out=document.getElementById('convOut');
+  const sets={
+    len:{units:{mm:0.001, cm:0.01, m:1, km:1000, in:0.0254, ft:0.3048, yd:0.9144, mi:1609.344}, note:'(base: meters)'},
+    mass:{units:{g:0.001, kg:1, lb:0.45359237, oz:0.0283495231}, note:'(base: kilograms)'},
+    temp:{units:{C:'C', F:'F', K:'K'}, note:''}
+  };
+  function fillUnits(kind){
+    const u=sets[kind].units;
+    fromUnit.innerHTML=toUnit.innerHTML='';
+    Object.keys(u).forEach(k=>{
+      const o1=document.createElement('option'); o1.value=k; o1.textContent=k; fromUnit.appendChild(o1);
+      const o2=document.createElement('option'); o2.value=k; o2.textContent=k; toUnit.appendChild(o2);
+    });
+    if(kind==='temp'){fromUnit.value='C'; toUnit.value='F'} else {fromUnit.value=Object.keys(u)[0]; toUnit.value=Object.keys(u)[2]||Object.keys(u)[0]}
+  }
+  fillUnits('len');
+  convKind.onchange=()=>fillUnits(convKind.value);
+
+  function convertTemp(v,from,to){
+    let c=v;
+    if(from==='F') c=(v-32)*5/9; else if(from==='K') c=v-273.15;
+    if(to==='C') return c; if(to==='F') return c*9/5+32; if(to==='K') return c+273.15;
+  }
+  document.getElementById('convert').onclick=()=>{
+    const kind=convKind.value, v=parseFloat(document.getElementById('convFromVal').value);
+    if(isNaN(v)) return;
+    let r;
+    if(kind==='temp'){ r = convertTemp(v, fromUnit.value, toUnit.value); }
+    else{
+      const base = v * sets[kind].units[fromUnit.value];
+      r = base / sets[kind].units[toUnit.value];
+    }
+    out.textContent = `Result: ${v} ${fromUnit.value} = ${(+r.toFixed(6))} ${toUnit.value} ${sets[kind].note}`;
+  };
+</script>
+</body></html>
